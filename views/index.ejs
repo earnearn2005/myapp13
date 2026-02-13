@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบจัดตารางสอนอัตโนมัติ</title>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <style>
+        :root { 
+            --primary: #000; 
+            --border: #000; 
+            --header-bg: #1976d2; 
+            --header-text: #fff; 
+            --modern-accent: #2196f3;
+        }
+        body { font-family: 'Sarabun', sans-serif; background: #e0e0e0; margin: 0; padding: 20px; font-size: 14px; }
+        
+        table { border-collapse: collapse; border-spacing: 0; table-layout: fixed; width: 100%; }
+        
+        .page-container { background: white; width: 100%; max-width: 1400px; margin: 0 auto; padding: 20px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .navbar, .controls { margin-bottom: 20px; border-bottom: 1px solid #ddd; padding-bottom: 15px; }
+
+        /* --- MODERN CONTROLS STYLE --- */
+        .controls {
+            background: #fff;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            border: 1px solid #eee;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .control-group { display: flex; gap: 15px; align-items: center; }
+
+        .modern-select-wrapper { position: relative; display: inline-block; }
+        .modern-select-wrapper label { font-size: 12px; font-weight: 600; color: #666; display: block; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px; }
+        select.modern-select { appearance: none; background-color: #f8f9fa; border: 2px solid #e9ecef; border-radius: 8px; padding: 10px 40px 10px 15px; font-family: 'Sarabun'; font-size: 14px; color: #333; cursor: pointer; transition: all 0.3s ease; min-width: 220px; outline: none; box-shadow: 0 2px 5px rgba(0,0,0,0.02); }
+        select.modern-select:hover { border-color: #b3d7ff; background-color: #fff; }
+        select.modern-select:focus { border-color: var(--modern-accent); box-shadow: 0 0 0 3px rgba(33, 150, 243, 0.1); }
+        .modern-select-wrapper::after { content: '▼'; font-size: 10px; color: #888; position: absolute; right: 15px; bottom: 14px; pointer-events: none; }
+
+        .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
+        button { padding: 10px 20px; cursor: pointer; border: none; border-radius: 8px; font-family: 'Sarabun'; font-size: 13px; font-weight: 600; transition: all 0.3s; position: relative; overflow: hidden; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); display: inline-flex; align-items: center; justify-content: center; }
+        button:active { transform: translateY(1px); box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+
+        .btn-export { background: linear-gradient(135deg, #4caf50, #388e3c); color: white; }
+        .btn-export:hover { background: linear-gradient(135deg, #388e3c, #2e7d32); }
+        
+        .btn-pdf { background: linear-gradient(135deg, #f44336, #d32f2f); color: white; }
+        .btn-pdf:hover { background: linear-gradient(135deg, #d32f2f, #c62828); }
+
+        .btn-import { background: linear-gradient(135deg, #ff9800, #f57c00); color: white; }
+        .btn-import:hover { background: linear-gradient(135deg, #f57c00, #ef6c00); }
+        
+        #csvFileInput { display: none; }
+
+        /* --- HEADER SECTION --- */
+        .header-section { display: flex; border: 1px solid var(--border); margin-bottom: 10px; height: 260px; }
+        .info-box { width: 280px; border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: 15px; flex-shrink: 0; }
+        .logo-box { width: 80px; height: 80px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+        .logo-img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .info-text { text-align: center; font-weight: bold; font-size: 14px; line-height: 1.5; margin-bottom: 15px; }
+        .info-details { width: 100%; text-align: left; font-size: 13px; }
+        .info-row { margin-bottom: 5px; }
+
+        .summary-box { flex-grow: 1; display: flex; flex-direction: column; }
+        .summary-cols-wrapper { display: flex; flex-grow: 1; height: 100%; }
+        .sub-col { flex: 1; display: flex; flex-direction: column; }
+        .sub-col:first-child { border-right: 1px solid var(--border); }
+
+        .sum-table { width: 100%; font-size: 11px; }
+        .sum-table th, .sum-table td { border: 1px solid var(--border); padding: 2px; text-align: center; height: 20px; }
+        .sum-table th { background: var(--header-bg); color: var(--header-text); font-weight: bold; }
+        .text-left { text-align: left !important; padding-left: 5px !important; }
+        .sum-footer { background: #f9f9f9; font-weight: bold; }
+        
+        .grand-total-row { 
+            border-top: 2px solid var(--border);
+            border-bottom: 1px solid var(--border);
+            background: #f1f1f1; font-weight: bold; font-size: 12px;
+            display: flex; align-items: center;
+        }
+        .grand-total-label { flex-grow: 1; text-align: right; padding: 5px 10px; border-right: 1px solid var(--border); }
+        .grand-total-value { width: 30px; text-align: center; padding: 5px 2px; border-right: 1px solid var(--border); min-width: 30px; }
+        .grand-total-value:last-child { border-right: none; }
+
+        /* TIMETABLE GRID */
+        .timetable-grid { width: 100%; margin-top: 5px; }
+        .timetable-grid th, .timetable-grid td { border: 1px solid var(--border); text-align: center; padding: 0; vertical-align: middle; overflow: hidden; }
+        .timetable-grid th { height: 35px; background: var(--header-bg); color: var(--header-text); font-weight: bold; font-size: 13px; }
+        .timetable-grid td { height: 50px; font-size: 12px; }
+        
+        .day-col { width: 80px; background: #f9f9f9; font-weight: bold; color: #000; }
+        .bg-break { background: #eee; font-size: 12px; letter-spacing: 0; writing-mode: horizontal-tb; transform: none; }
+        .bg-blue-light { background: #dceefb; }
+
+        .cell-content { display: flex; flex-direction: column; justify-content: center; height: 100%; padding: 2px; }
+        .sub-code { font-weight: bold; display: block; margin-bottom: 2px; font-size: 13px; }
+        .info-text-cell { font-size: 12px; line-height: 1.4; }
+        
+        #bulk-print-container { display: none; }
+
+        /* Print Styles */
+        @media print {
+            body { background: white; padding: 0; }
+            .navbar, .controls { display: none; }
+            .page-container { box-shadow: none; padding: 0; max-width: 100%; width: 100%; margin: 0; }
+            body.printing-bulk .single-view-container { display: none; }
+            body.printing-bulk #bulk-print-container { display: block; }
+            .print-page { page-break-after: always; padding: 20px; }
+            .sum-table th, .timetable-grid th { background: #ddd !important; color: #000 !important; -webkit-print-color-adjust: exact; }
+            .grand-total-row { border: 1px solid #000; border-top: 2px solid #000; }
+            .grand-total-value, .grand-total-label { border-color: #000; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="page-container single-view-container" id="printableArea">
+    <div class="navbar">
+        <h2 style="margin:0;">ระบบจัดตารางสอนอัตโนมัติ</h2>
+        <div><span>ผู้ใช้: <%= user %></span> | <a href="/logout">ออก</a></div>
+    </div>
+
+    <div class="controls" data-html2canvas-ignore="true">
+        <div class="control-group">
+            <div class="modern-select-wrapper">
+                <label>มุมมอง (View Mode)</label>
+                <select id="viewType" class="modern-select" onchange="updateItemList()">
+                    <option value="group">กลุ่มเรียน (Student Group)</option>
+                    <option value="teacher">ครูผู้สอน (Teacher)</option>
+                    <option value="room">ห้องเรียน (Room)</option>
+                </select>
+            </div>
+            <div class="modern-select-wrapper">
+                <label>รายการ (Select Item)</label>
+                <select id="viewItem" class="modern-select" onchange="renderAll()"></select>
+            </div>
+            
+            <div class="modern-select-wrapper">
+                <label>คำสั่งพิมพ์ (Print Actions)</label>
+                <select id="printAction" class="modern-select" onchange="handlePrintAction(this)">
+                    <option value="" selected disabled>-- เลือกการพิมพ์ --</option>
+                    <option value="current">🖨️ พิมพ์หน้าปัจจุบัน (1 หน้า)</option>
+                    <option value="group">📑 พิมพ์กลุ่มเรียนทั้งหมด</option>
+                    <option value="teacher">📑 พิมพ์ครูผู้สอนทั้งหมด</option>
+                    <option value="room">📑 พิมพ์ห้องเรียนทั้งหมด</option>
+                </select>
+            </div>
+        </div>
+        
+        <div style="flex-grow:1;"></div>
+
+        <div style="display:flex; flex-direction:column; gap:10px; align-items:flex-end;">
+            <div class="btn-group">
+                <button class="btn-export" onclick="exportCSV()">📊 Export CSV</button>
+                <button class="btn-export" onclick="exportExcel()">📊 Export Excel</button>
+                <button class="btn-pdf" onclick="exportPDF()">📄 Export PDF</button>
+                
+                <input type="file" id="csvFileInput" accept=".csv" onchange="importCSV(this)">
+                <button class="btn-import" onclick="document.getElementById('csvFileInput').click()">📂 Import CSV</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="header-section">
+        <div class="info-box">
+            <div class="logo-box"><img src="/img/2.png" alt="Logo" class="logo-img"></div>
+            <div class="info-text">ภาคเรียนที่ 2/2568<br>วิทยาลัยเทคนิคพังงา</div>
+            <div class="info-details">
+                <div class="info-row" id="infoLine1">กลุ่มเรียน: ...</div>
+                <div class="info-row" id="infoLine2">ครูที่ปรึกษา: ...</div>
+            </div>
+        </div>
+        <div class="summary-box">
+            <div class="summary-cols-wrapper">
+                <div class="sub-col" id="colLeft"></div>
+                <div class="sub-col" id="colRight"></div>
+            </div>
+            <div class="grand-total-row" id="grandTotalRow"></div>
+        </div>
+    </div>
+
+    <table class="timetable-grid">
+        <thead><tr id="gridHeader"></tr></thead>
+        <tbody id="gridBody"></tbody>
+    </table>
+    
+    <div style="margin-top:10px; font-size:12px; text-align:right;">
+        ลงชื่อ.........................................................หัวหน้าแผนกวิชา &nbsp;&nbsp;&nbsp; 
+        ลงชื่อ.........................................................งานหลักสูตรฯ &nbsp;&nbsp;&nbsp; 
+        ลงชื่อ.........................................................ผู้อำนวยการ
+    </div>
+</div>
+
+<div id="bulk-print-container"></div>
+
+<script>
+    let scheduleData = <%- scheduleData %>;
+    const tsMap = <%- tsMap %>;
+    const teacherMap = <%- teacherMap %>;
+    const subjectDetails = <%- subjectDetails %>;
+    const groupDetails = <%- groupDetails %>;
+    const roomMap = <%- roomMap %>;
+    const dropdowns = <%- JSON.stringify(dropdowns) %>;
+
+    const daysOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    const daysMap = { 'Mon': 'จันทร์', 'Tue': 'อังคาร', 'Wed': 'พุธ', 'Thu': 'พฤหัสฯ', 'Fri': 'ศุกร์' };
+
+    // --- Core Logic ---
+    function updateItemList() {
+        const type = document.getElementById('viewType').value;
+        const select = document.getElementById('viewItem');
+        select.innerHTML = '';
+        dropdowns[type].forEach(id => {
+            const opt = document.createElement('option');
+            opt.value = id;
+            if (type === 'group') opt.textContent = groupDetails[id] ? groupDetails[id].name : id;
+            if (type === 'teacher') opt.textContent = teacherMap[id] ? `${id} - ${teacherMap[id]}` : id;
+            if (type === 'room') opt.textContent = roomMap[id] ? `${id} (${roomMap[id]})` : id;
+            select.appendChild(opt);
+        });
+        renderAll();
+    }
+
+    // ฟังก์ชันจัดการคำสั่งพิมพ์จาก Dropdown
+    function handlePrintAction(select) {
+        const action = select.value;
+        if (!action) return;
+
+        if (action === 'current') {
+            window.print();
+        } else {
+            printAll(action);
+        }
+
+        // รีเซ็ตค่า dropdown ให้กลับไปที่ placeholder
+        select.selectedIndex = 0;
+    }
+
+    function renderAll() {
+        const type = document.getElementById('viewType').value;
+        const selectedId = document.getElementById('viewItem').value;
+        
+        let line1='', line2='';
+        if (type === 'group' && groupDetails[selectedId]) {
+            line1 = `กลุ่มเรียน: ${groupDetails[selectedId].name}`;
+            line2 = `ครูที่ปรึกษา: ${groupDetails[selectedId].advisor}`;
+        } else if (type === 'teacher') {
+            line1 = `ครูผู้สอน: ${teacherMap[selectedId] || selectedId}`;
+            line2 = `รหัส: ${selectedId}`;
+        } else if (type === 'room') {
+            line1 = `ห้องเรียน: ${roomMap[selectedId] || selectedId}`;
+            line2 = `รหัส: ${selectedId}`;
+        }
+        document.getElementById('infoLine1').innerText = line1;
+        document.getElementById('infoLine2').innerText = line2;
+
+        const filtered = scheduleData.filter(row => {
+            if (type === 'group') return row.group_id === selectedId;
+            if (type === 'teacher') return row.teacher_id === selectedId;
+            if (type === 'room') return row.room_id === selectedId;
+            return false;
+        });
+        const summary = calculateSummary(filtered);
+        
+        renderSummaryTable('colLeft', summary.leftList, 0); 
+        renderSummaryTable('colRight', summary.rightList, summary.mid);
+        
+        const grandTotalHTML = `
+            <div class="grand-total-label">รวมทั้งสิ้น</div>
+            <div class="grand-total-value" style="width:30px">ท.${summary.grandT}</div>
+            <div class="grand-total-value" style="width:30px">ป.${summary.grandP}</div>
+            <div class="grand-total-value" style="width:30px">น.${summary.grandC}</div>
+            <div class="grand-total-value" style="width:30px">ช.${summary.grandH}</div>
+        `;
+        document.getElementById('grandTotalRow').innerHTML = grandTotalHTML;
+
+        document.getElementById('gridHeader').innerHTML = generateGridHeader();
+        document.getElementById('gridBody').innerHTML = generateGridBody(filtered, type);
+    }
+
+    function calculateSummary(filtered) {
+        const subjectsObj = {};
+        filtered.forEach(row => {
+            if (!subjectsObj[row.subject_id]) {
+                const s = subjectDetails[row.subject_id] || { name: row.subject_id, theory:0, practice:0, credit:0 };
+                subjectsObj[row.subject_id] = {
+                    id: row.subject_id, name: s.name, t: s.theory, p: s.practice, c: s.credit, h: s.theory + s.practice
+                };
+            }
+        });
+        const subList = Object.values(subjectsObj);
+        let grandT=0, grandP=0, grandC=0, grandH=0;
+        subList.forEach(s => { grandT+=s.t; grandP+=s.p; grandC+=s.c; grandH+=s.h; });
+        const mid = Math.ceil(subList.length / 2);
+        return {
+            leftList: subList.slice(0, mid),
+            rightList: subList.slice(mid),
+            mid: mid,
+            grandT, grandP, grandC, grandH
+        };
+    }
+
+    function renderSummaryTable(containerId, list, startIndex) {
+        document.getElementById(containerId).innerHTML = generateSummaryTableHTML(list, startIndex);
+    }
+
+    function generateSummaryTableHTML(list, startIndex) {
+        let html = `<table class="sum-table"><thead><tr>
+            <th style="width:25px;">ที่</th><th style="width:60px;">รหัสวิชา</th><th>ชื่อวิชา</th>
+            <th style="width:20px;">ท</th><th style="width:20px;">ป</th><th style="width:20px;">น</th><th style="width:20px;">ช</th>
+        </tr></thead><tbody>`;
+        let sumT=0, sumP=0, sumC=0, sumH=0;
+        for (let i = 0; i < 7; i++) {
+            if (i < list.length) {
+                const s = list[i];
+                sumT+=s.t; sumP+=s.p; sumC+=s.c; sumH+=s.h;
+                html += `<tr><td>${startIndex + i + 1}</td><td>${s.id}</td><td class="text-left">${s.name}</td><td>${s.t}</td><td>${s.p}</td><td>${s.c}</td><td>${s.h}</td></tr>`;
+            } else {
+                html += `<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+            }
+        }
+        html += `<tr class="sum-footer"><td colspan="3" style="text-align:right; padding-right:5px;">รวมย่อย</td><td>${sumT}</td><td>${sumP}</td><td>${sumC}</td><td>${sumH}</td></tr></tbody></table>`;
+        return html;
+    }
+
+    function generateGridHeader() {
+        let html = '<th class="day-col">วัน/เวลา</th>';
+        for(let p=1; p<=12; p++) html += `<th>${p}<br><span style="font-size:10px; font-weight:normal;">${7+p}.00-${8+p}.00</span></th>`;
+        return html;
+    }
+
+    function generateGridBody(filtered, type) {
+        const grid = {};
+        daysOrder.forEach(d => grid[d] = new Array(13).fill(null));
+        filtered.forEach(item => {
+            const ts = tsMap[item.timeslot_id];
+            if(ts) grid[ts.day][ts.period] = item;
+        });
+
+        let html = '';
+        daysOrder.forEach(day => {
+            html += `<tr><td class="day-col">${daysMap[day]}</td>`;
+            for(let p=1; p<=12; p++) {
+                if(p===5) { html += `<td class="bg-break">พักกลางวัน</td>`; continue; }
+                const item = grid[day][p];
+                if(item) {
+                    let dur=1;
+                    while(p+dur<=12 && (p+dur)!==5 && grid[day][p+dur] && grid[day][p+dur].subject_id===item.subject_id) dur++;
+                    
+                    let line1 = item.subject_id;
+                    let line2 = '', line3 = '';
+                    if (type === 'group') {
+                        line2 = teacherMap[item.teacher_id] || item.teacher_id;
+                        line3 = roomMap[item.room_id] || item.room_id;
+                    } else if (type === 'teacher') {
+                        line2 = groupDetails[item.group_id] ? groupDetails[item.group_id].name : item.group_id;
+                        line3 = roomMap[item.room_id] || item.room_id;
+                    } else if (type === 'room') {
+                        line2 = teacherMap[item.teacher_id] || item.teacher_id;
+                        line3 = groupDetails[item.group_id] ? groupDetails[item.group_id].name : item.group_id;
+                    }
+                    
+                    html += `<td colspan="${dur}" class="${dur>1?'bg-blue-light':''}">
+                        <div class="cell-content">
+                            <span class="sub-code">${line1}</span>
+                            <span class="info-text-cell">${line2}</span>
+                            <span class="info-text-cell">${line3}</span>
+                        </div>
+                    </td>`;
+                    p += (dur-1);
+                } else {
+                    html += `<td></td>`;
+                }
+            }
+            html += `</tr>`;
+        });
+        return html;
+    }
+
+    function printAll(type) {
+        const container = document.getElementById('bulk-print-container');
+        container.innerHTML = ''; 
+        const list = dropdowns[type];
+        if (!list || list.length === 0) return alert('ไม่มีข้อมูล');
+
+        list.forEach(id => {
+            const filtered = scheduleData.filter(row => {
+                if (type === 'group') return row.group_id === id;
+                if (type === 'teacher') return row.teacher_id === id;
+                if (type === 'room') return row.room_id === id;
+                return false;
+            });
+            const summary = calculateSummary(filtered);
+
+            let infoLine1 = '', infoLine2 = '';
+            if (type === 'group' && groupDetails[id]) {
+                infoLine1 = `กลุ่มเรียน: ${groupDetails[id].name}`;
+                infoLine2 = `ครูที่ปรึกษา: ${groupDetails[id].advisor}`;
+            } else if (type === 'teacher') {
+                infoLine1 = `ครูผู้สอน: ${teacherMap[id] || id}`;
+                infoLine2 = `รหัส: ${id}`;
+            } else if (type === 'room') {
+                infoLine1 = `ห้องเรียน: ${roomMap[id] || id}`;
+                infoLine2 = `รหัส: ${id}`;
+            }
+
+            const grandTotalHTML = `
+                <div class="grand-total-label">รวมทั้งสิ้น</div>
+                <div class="grand-total-value" style="width:30px">ท.${summary.grandT}</div>
+                <div class="grand-total-value" style="width:30px">ป.${summary.grandP}</div>
+                <div class="grand-total-value" style="width:30px">น.${summary.grandC}</div>
+                <div class="grand-total-value" style="width:30px">ช.${summary.grandH}</div>
+            `;
+
+            const pageHTML = `
+            <div class="print-page">
+                <div class="header-section">
+                    <div class="info-box">
+                        <div class="logo-box"><img src="/img/2.png" alt="Logo" class="logo-img"></div>
+                        <div class="info-text">ภาคเรียนที่ 2/2568<br>วิทยาลัยเทคนิคพังงา</div>
+                        <div class="info-details">
+                            <div class="info-row">${infoLine1}</div>
+                            <div class="info-row">${infoLine2}</div>
+                        </div>
+                    </div>
+                    <div class="summary-box">
+                        <div class="summary-cols-wrapper">
+                            <div class="sub-col">${generateSummaryTableHTML(summary.leftList, 0)}</div>
+                            <div class="sub-col">${generateSummaryTableHTML(summary.rightList, summary.mid)}</div>
+                        </div>
+                        <div class="grand-total-row">${grandTotalHTML}</div>
+                    </div>
+                </div>
+                <table class="timetable-grid">
+                    <thead><tr>${generateGridHeader()}</tr></thead>
+                    <tbody>${generateGridBody(filtered, type)}</tbody>
+                </table>
+            </div>`;
+            container.innerHTML += pageHTML;
+        });
+
+        document.body.classList.add('printing-bulk');
+        window.print();
+        setTimeout(() => {
+            document.body.classList.remove('printing-bulk');
+            container.innerHTML = ''; 
+        }, 1000);
+    }
+
+    function importCSV(input) {
+        const file = input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const text = e.target.result;
+            const rows = text.trim().split('\n');
+            const headers = rows[0].split(',').map(h => h.trim());
+            const newData = [];
+            for(let i=1; i<rows.length; i++) {
+                const values = rows[i].split(',').map(v => v.trim());
+                if(values.length === headers.length) {
+                    const rowObj = {};
+                    headers.forEach((h, index) => rowObj[h] = values[index]);
+                    newData.push(rowObj);
+                }
+            }
+            if (newData.length > 0) {
+                scheduleData = newData; 
+                alert('นำเข้าข้อมูลเรียบร้อย!');
+                renderAll(); 
+            } else {
+                alert('ไฟล์ CSV ไม่ถูกต้อง');
+            }
+        };
+        reader.readAsText(file);
+        input.value = '';
+    }
+
+    function exportCSV() {
+        const type = document.getElementById('viewType').value;
+        const selectedId = document.getElementById('viewItem').value;
+        const data = scheduleData.filter(row => {
+            if (type === 'group') return row.group_id === selectedId;
+            if (type === 'teacher') return row.teacher_id === selectedId;
+            if (type === 'room') return row.room_id === selectedId;
+            return false;
+        });
+        if(!data.length) return alert('ไม่มีข้อมูล');
+        let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
+        csvContent += "group_id,timeslot_id,subject_id,teacher_id,room_id\n";
+        data.forEach(row => {
+            csvContent += `${row.group_id},${row.timeslot_id},${row.subject_id},${row.teacher_id},${row.room_id}\n`;
+        });
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "schedule.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function exportExcel() {
+        const type = document.getElementById('viewType').value;
+        const selectedId = document.getElementById('viewItem').value;
+        const data = scheduleData.filter(row => {
+            if (type === 'group') return row.group_id === selectedId;
+            if (type === 'teacher') return row.teacher_id === selectedId;
+            if (type === 'room') return row.room_id === selectedId;
+            return false;
+        });
+        if(!data.length) return alert('ไม่มีข้อมูล');
+        const ws = XLSX.utils.json_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Schedule");
+        XLSX.writeFile(wb, "schedule.xlsx");
+    }
+
+    function exportPDF() {
+        const element = document.getElementById('printableArea');
+        const type = document.getElementById('viewType').value;
+        const selectedId = document.getElementById('viewItem').value;
+        const nav = document.querySelector('.navbar');
+        const controls = document.querySelector('.controls');
+        nav.style.display = 'none';
+        controls.style.display = 'none';
+        const opt = {
+            margin: 0.3,
+            filename: `schedule_${type}_${selectedId}.pdf`,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 2 },
+            jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
+        };
+        html2pdf().set(opt).from(element).save().then(() => {
+            nav.style.display = 'flex';
+            controls.style.display = 'flex';
+        });
+    }
+
+    setTimeout(updateItemList, 500); 
+</script>
+
+</body>
+</html>
